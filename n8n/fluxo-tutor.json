@@ -1,0 +1,248 @@
+{
+  "name": "Tutor de Estudos",
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "estudar",
+        "responseMode": "responseNode",
+        "options": {
+          "allowedOrigins": "*"
+        }
+      },
+      "id": "7f1c2d3e-4a5b-4c6d-8e9f-0a1b2c3d4e5f",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -600,
+        0
+      ],
+      "webhookId": "3f7a8b9c-0d1e-4f2a-4b5c-6d7e8f901a2b"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:8000/estudar",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"tema\": \"{{ $json.body.tema }}\",\n  \"nivel\": \"{{ $json.body.nivel }}\",\n  \"qtd_perguntas\": {{ $json.body.qtd_perguntas || 5 }}\n}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "8a2b3c4d-5e6f-4a7b-9c0d-1e2f3a4b5c6d",
+      "name": "HTTP Request",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -360,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "firstIncomingItem",
+        "responseHeaders": {
+          "entries": []
+        },
+        "options": {}
+      },
+      "id": "9b3c4d5e-6f7a-4b8c-0d1e-2f3a4b5c6d7e",
+      "name": "Respond to Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        -120,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "condicao-revisao-aprovada",
+              "leftValue": "={{ $json.revisao.aprovado }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "0c4d5e6f-7a8b-4c9d-1e2f-3a4b5c6d7e8f",
+      "name": "IF",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        120,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "COLOQUE_SEU_CHAT_ID",
+        "text": "=Tema: {{ $json.tema }}\nNível: {{ $json.nivel }}\n\nResumo:\n{{ $json.resumo }}",
+        "additionalFields": {}
+      },
+      "id": "1d5e6f7a-8b9c-4d0e-2f3a-4b5c6d7e8f90",
+      "name": "Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        360,
+        -140
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "credencial-telegram",
+          "name": "Telegram Bot"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "COLOQUE_O_ID_DA_PLANILHA"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Página1"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "data": "={{ $now.toISO() }}",
+            "tema": "={{ $json.tema }}",
+            "nivel": "={{ $json.nivel }}",
+            "aprovado": "={{ $json.revisao.aprovado }}",
+            "tentativas": "={{ $json.revisao.tentativas }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "data",
+              "name": "data",
+              "type": "string"
+            },
+            {
+              "id": "tema",
+              "name": "tema",
+              "type": "string"
+            },
+            {
+              "id": "nivel",
+              "name": "nivel",
+              "type": "string"
+            },
+            {
+              "id": "aprovado",
+              "name": "aprovado",
+              "type": "boolean"
+            },
+            {
+              "id": "tentativas",
+              "name": "tentativas",
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "2e6f7a8b-9c0d-4e1f-3a4b-5c6d7e8f901a",
+      "name": "Google Sheets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        360,
+        140
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "credencial-google-sheets",
+          "name": "Google Sheets"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Respond to Webhook": {
+      "main": [
+        [
+          {
+            "node": "IF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF": {
+      "main": [
+        [
+          {
+            "node": "Telegram",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Google Sheets",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Google Sheets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}
