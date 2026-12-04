@@ -1,4 +1,3 @@
-"""Agente Revisor (especialista)."""
 import json
 
 from app.llm import chamar_llm_json

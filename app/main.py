@@ -1,6 +1,6 @@
-"""API do Tutor de Estudos Multiagente."""
 import logging
 
+import openai
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -28,5 +28,12 @@ def estudar(pedido: PedidoEstudo):
     try:
         return orquestrar(pedido)
     except (KeyError, ValueError) as erro:
-        # a IA devolveu algo fora do contrato JSON
         raise HTTPException(status_code=502, detail=f"Resposta inválida de um agente: {erro}")
+    except openai.AuthenticationError as erro:
+        raise HTTPException(status_code=502, detail=f"Chave do Gemini inválida (GOOGLE_API_KEY): {erro}")
+    except openai.NotFoundError as erro:
+        raise HTTPException(status_code=502, detail=f"Modelo do Gemini não encontrado (LLM_MODEL): {erro}")
+    except openai.RateLimitError as erro:
+        raise HTTPException(status_code=503, detail=f"Limite de uso do Gemini atingido, tente em instantes: {erro}")
+    except openai.APIError as erro:
+        raise HTTPException(status_code=502, detail=f"Erro ao chamar o Gemini: {erro}")

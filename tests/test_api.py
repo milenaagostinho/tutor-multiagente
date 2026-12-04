@@ -1,8 +1,3 @@
-"""Testes reais: chamam o Google Gemini (precisam de GOOGLE_API_KEY no .env).
-
-Rode com: pytest -v
-Cada execução completa faz cerca de 6 chamadas ao Gemini.
-"""
 import os
 
 import pytest
@@ -14,10 +9,10 @@ load_dotenv()
 if not os.getenv("GOOGLE_API_KEY"):
     pytest.exit("Preencha GOOGLE_API_KEY no .env antes de rodar os testes.", returncode=1)
 
-from app.agents.criador_quiz import criar_quiz  # noqa: E402
-from app.agents.resumidor import resumir  # noqa: E402
-from app.agents.revisor import revisar  # noqa: E402
-from app.main import app  # noqa: E402
+from app.agents.criador_quiz import criar_quiz
+from app.agents.resumidor import resumir
+from app.agents.revisor import revisar
+from app.main import app
 
 cliente = TestClient(app)
 LETRAS = {"A", "B", "C", "D", "E"}

@@ -1,4 +1,3 @@
-"""Agente Resumidor (especialista)."""
 from app.llm import chamar_llm_json
 
 PROMPT_SISTEMA = """Você é o Agente Resumidor de um tutor de estudos. Escreva em português do Brasil.

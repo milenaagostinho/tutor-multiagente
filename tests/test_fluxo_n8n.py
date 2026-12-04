@@ -1,13 +1,3 @@
-"""Testes offline do componente de automação n8n + Docker (não chamam o Gemini).
-
-Cobrem o plano do Passo a passo (Vinícius):
-- n8n/fluxo-tutor.json exportado, com os nós e conexões do passo a passo;
-- contrato entre o fluxo e a API (app/schemas.py);
-- Dockerfile e docker-compose.yml (opcional, item 8 do passo a passo);
-- seções 4 e 7 do README e prints em docs/prints/.
-
-Rode com: pytest tests/test_fluxo_n8n.py -v   (sem chave de API)
-"""
 import json
 import re
 from pathlib import Path
@@ -21,9 +11,9 @@ RAIZ = Path(__file__).resolve().parents[1]
 ARQUIVO_FLUXO = RAIZ / "n8n" / "fluxo-tutor.json"
 
 URLS_API_PERMITIDAS = {
-    "http://host.docker.internal:8000/estudar",  # n8n no Docker (passo a passo)
-    "http://localhost:8000/estudar",             # n8n via npx
-    "http://api:8000/estudar",                   # n8n dentro do docker compose
+    "http://host.docker.internal:8000/estudar",
+    "http://localhost:8000/estudar",
+    "http://api:8000/estudar",
 }
 COLUNAS_PLANILHA = {"data", "tema", "nivel", "aprovado", "tentativas"}
 
@@ -38,9 +28,19 @@ def _nos(fluxo: dict, tipo: str) -> list[dict]:
     return [n for n in fluxo["nodes"] if n["type"] == tipo]
 
 
+NOS_DO_QUIZ = {
+    "n8n-nodes-base.webhook": "Webhook",
+    "n8n-nodes-base.httpRequest": "HTTP Request",
+    "n8n-nodes-base.respondToWebhook": "Respond to Webhook",
+    "n8n-nodes-base.if": "IF",
+    "n8n-nodes-base.telegram": "Telegram",
+    "n8n-nodes-base.googleSheets": "Google Sheets",
+}
+
+
 def _no(fluxo: dict, tipo: str) -> dict:
-    nos = _nos(fluxo, tipo)
-    assert len(nos) == 1, f"Esperava 1 nó do tipo {tipo}, achei {len(nos)}"
+    nos = [n for n in _nos(fluxo, tipo) if n["name"] == NOS_DO_QUIZ[tipo]]
+    assert len(nos) == 1, f"Esperava o nó {NOS_DO_QUIZ[tipo]} do tipo {tipo}"
     return nos[0]
 
 
@@ -52,13 +52,8 @@ def _destinos(fluxo: dict, origem: str, saida: int = 0) -> set[str]:
 
 
 def _expressoes(no: dict) -> str:
-    """Toda expressão do nó, como string única (para achar referências $json...)."""
     return json.dumps(no.get("parameters", {}), ensure_ascii=False)
 
-
-# ---------------------------------------------------------------------------
-# 1. Fluxo exportado: nós e configuração de cada um (passo a passo, seção 4)
-# ---------------------------------------------------------------------------
 
 def test_fluxo_e_json_valido_com_nome_do_workflow(fluxo):
     assert fluxo["name"] == "Tutor de Estudos"
@@ -78,7 +73,6 @@ def test_fluxo_tem_os_seis_nos_do_passo_a_passo(fluxo):
 
 
 def test_webhook_e_post_estudar_com_resposta_e_cors(fluxo):
-    """Webhook: POST · Path estudar · Respond: 'Respond to Webhook' · Allowed Origins *."""
     params = _no(fluxo, "n8n-nodes-base.webhook")["parameters"]
     assert params["httpMethod"] == "POST"
     assert params["path"] == "estudar"
@@ -87,7 +81,6 @@ def test_webhook_e_post_estudar_com_resposta_e_cors(fluxo):
 
 
 def test_http_request_chama_a_api_com_corpo_e_timeout(fluxo):
-    """HTTP Request: POST /estudar, corpo tema+nivel+qtd_perguntas, Timeout 120000 ms."""
     params = _no(fluxo, "n8n-nodes-base.httpRequest")["parameters"]
     assert params["method"] == "POST"
     assert params["url"] in URLS_API_PERMITIDAS
@@ -104,7 +97,6 @@ def test_respond_to_webhook_devolve_o_primeiro_item(fluxo):
 
 
 def test_if_decide_por_revisao_aprovado(fluxo):
-    """IF: Condição Boolean {{ $json.revisao.aprovado }} is true."""
     condicoes = _no(fluxo, "n8n-nodes-base.if")["parameters"]["conditions"]["conditions"]
     assert len(condicoes) == 1
     condicao = condicoes[0]
@@ -120,7 +112,7 @@ def test_telegram_envia_tema_nivel_e_resumo(fluxo):
     for referencia in ("$json.tema", "$json.nivel", "$json.resumo"):
         assert referencia in texto, f"Texto do Telegram não usa {referencia}"
     credencial = _no(fluxo, "n8n-nodes-base.telegram")["credentials"]["telegramApi"]
-    assert credencial["name"] == "Telegram Bot"  # só o NOME da credencial, sem token
+    assert credencial["name"] == "Telegram Bot"
 
 
 def test_google_sheets_grava_as_colunas_do_passo_a_passo(fluxo):
@@ -134,10 +126,6 @@ def test_google_sheets_grava_as_colunas_do_passo_a_passo(fluxo):
     assert mapeamento["tentativas"] == "={{ $json.revisao.tentativas }}"
 
 
-# ---------------------------------------------------------------------------
-# 2. Topologia do fluxo (diagrama do passo a passo)
-# ---------------------------------------------------------------------------
-
 def test_topologia_webhook_para_respond_para_if(fluxo):
     assert _destinos(fluxo, "Webhook") == {"HTTP Request"}
     assert _destinos(fluxo, "HTTP Request") == {"Respond to Webhook"}
@@ -145,7 +133,6 @@ def test_topologia_webhook_para_respond_para_if(fluxo):
 
 
 def test_if_liga_nas_duas_saidas(fluxo):
-    """Saída true → Telegram + Google Sheets; saída false → Google Sheets."""
     assert _destinos(fluxo, "IF", saida=0) == {"Telegram", "Google Sheets"}
     assert _destinos(fluxo, "IF", saida=1) == {"Google Sheets"}
 
@@ -159,28 +146,20 @@ def test_todos_os_nos_estao_conectados(fluxo):
     assert usados == nomes
 
 
-# ---------------------------------------------------------------------------
-# 3. Contrato entre o fluxo e a API (app/schemas.py)
-# ---------------------------------------------------------------------------
-
 def test_corpo_enviado_ao_estudar_valida_no_pedido_estudo(fluxo):
-    """Os campos citados no jsonBody são exatamente os de PedidoEstudo."""
     corpo = _no(fluxo, "n8n-nodes-base.httpRequest")["parameters"]["jsonBody"]
     campos = set(re.findall(r"\$json\.body\.(\w+)", corpo))
     assert campos == set(PedidoEstudo.model_fields)
 
-    # simula a tela do Eriel (sem qtd_perguntas → default 5, como no || 5 do n8n)
     pedido = PedidoEstudo(tema="Fotossíntese", nivel="iniciante")
     assert pedido.qtd_perguntas == 5
-    # e com qtd_perguntas, como no curl do passo a passo
     assert PedidoEstudo(**{"tema": "Fotossíntese", "nivel": "iniciante", "qtd_perguntas": 3}).qtd_perguntas == 3
 
 
 def test_referencias_de_resposta_existem_na_resposta_estudo(fluxo):
-    """Todo $json.<campo> fora do nó HTTP Request existe em RespostaEstudo."""
     for no in fluxo["nodes"]:
-        if no["type"] == "n8n-nodes-base.httpRequest":
-            continue  # esse enxerga a saída do Webhook (contrato do PedidoEstudo)
+        if no["name"] not in {"IF", "Telegram", "Google Sheets"}:
+            continue
         for ref in re.findall(r"\$json\.((?:\w+\.)?\w+)", _expressoes(no)):
             partes = ref.split(".")
             modelo = RespostaEstudo
@@ -191,7 +170,6 @@ def test_referencias_de_resposta_existem_na_resposta_estudo(fluxo):
 
 
 def test_resposta_de_exemplo_passa_no_contrato_da_api():
-    """Resposta no formato que a API devolve (e que o n8n consome)."""
     resposta = RespostaEstudo(
         tema="Fotossíntese",
         nivel="iniciante",
@@ -205,10 +183,6 @@ def test_resposta_de_exemplo_passa_no_contrato_da_api():
     assert resposta.revisao.tentativas == 1
 
 
-# ---------------------------------------------------------------------------
-# 4. Segredos (checklist: "Nenhuma chave ou token no GitHub")
-# ---------------------------------------------------------------------------
-
 def test_fluxo_nao_contem_chaves_ni_tokens(fluxo):
     texto = json.dumps(fluxo, ensure_ascii=False)
     for padrao in (r"AIza[0-9A-Za-z_\-]{30,}", r"sk-[0-9A-Za-z]{20,}",
@@ -218,10 +192,6 @@ def test_fluxo_nao_contem_chaves_ni_tokens(fluxo):
         for credencial in no.get("credentials", {}).values():
             assert set(credencial) <= {"id", "name"}, f"Credencial de {no['name']} com valor"
 
-
-# ---------------------------------------------------------------------------
-# 5. Dockerfile e docker-compose (item 8 opcional do passo a passo)
-# ---------------------------------------------------------------------------
 
 def test_dockerfile_segue_o_passo_a_passo():
     dockerfile = (RAIZ / "Dockerfile").read_text(encoding="utf-8")
@@ -244,15 +214,11 @@ def test_docker_compose_sobe_api_e_n8n():
         "api:", "build: .", "env_file: .env", '"8000:8000"',
         "n8n:", "image: docker.n8n.io/n8nio/n8n", '"5678:5678"',
         "n8n_data:/home/node/.n8n", "volumes:", "n8n_data:",
-        "host.docker.internal:host-gateway",  # n8n enxerga a API no Linux
+        "host.docker.internal:host-gateway",
     ]
     for trecho in trechos:
         assert trecho in compose, f"docker-compose.yml sem: {trecho}"
 
-
-# ---------------------------------------------------------------------------
-# 6. README (seções 4 e 7) e prints
-# ---------------------------------------------------------------------------
 
 def test_readme_tem_secao_4_e_7_preenchidas():
     readme = (RAIZ / "README.md").read_text(encoding="utf-8")
@@ -270,12 +236,8 @@ def test_prints_exigidos_estao_documentados():
         assert tipo_print in doc_prints
 
 
-# ---------------------------------------------------------------------------
-# 7. API pronta para a tela do Eriel (CORS exigido no Webhook do n8n)
-# ---------------------------------------------------------------------------
-
 def test_api_responde_health_com_cors_liberado():
-    from app.main import app  # importa offline: nenhuma chave necessária
+    from app.main import app
 
     cliente = TestClient(app)
     r = cliente.get("/health")

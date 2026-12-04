@@ -1,4 +1,3 @@
-"""Agente Criador de Quiz (especialista)."""
 from typing import List
 
 from app.llm import chamar_llm_json

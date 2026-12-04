@@ -57,6 +57,11 @@ section.bloco{margin-top:32px;background:var(--card);border:1px solid var(--line
 .placar{margin-top:20px;font-weight:600}
 .revisao{font-size:.9rem;color:var(--muted);margin-top:16px}
 .revisao ul{margin:6px 0 0;padding-left:20px}
+.ajuda{display:block;font-weight:400;color:var(--muted);font-size:.85rem;margin-top:4px}
+.feedback{margin-top:12px;padding:12px 14px;border-radius:8px}
+.feedback.bom{background:var(--ok-bg);color:var(--ok)}
+.feedback.estudar{background:var(--bad-bg);color:var(--bad)}
+.envio{margin-top:10px;font-size:.95rem;color:var(--muted)}
 </style>
 </head>
 <body>
@@ -81,6 +86,10 @@ section.bloco{margin-top:32px;background:var(--card);border:1px solid var(--line
         <label><input type="radio" name="nivel" value="avancado"><span>Avançado</span></label>
       </div>
     </fieldset>
+    <label>Seu Chat ID do Telegram (opcional)
+      <input type="text" id="chat" inputmode="numeric" placeholder="Ex.: 123456789" maxlength="20">
+      <span class="ajuda">Para receber o resultado no Telegram: envie /start para o bot do Tutor e pegue o seu ID com o @userinfobot.</span>
+    </label>
     <button class="gerar" id="btn" type="submit">Gerar resumo e quiz</button>
   </form>
 
@@ -89,11 +98,10 @@ section.bloco{margin-top:32px;background:var(--card);border:1px solid var(--line
 </main>
 
 <script>
-// ===== CONFIGURAÇÃO =====
-// Cole aqui a URL do webhook do n8n enviada pelo Vinícius.
-const WEBHOOK_URL = "COLE_AQUI_A_URL_DO_WEBHOOK_DO_N8N";
+const WEBHOOK_URL = "http://localhost:5678/webhook/estudar";
+const RESULTADO_URL = "http://localhost:5678/webhook/resultado";
+const META_ACERTO = 70;
 const TIMEOUT_MS = 90000;
-// Para testar a tela sem o n8n (e tirar prints), abra: http://localhost:5500/?demo
 const DEMO = new URLSearchParams(location.search).has("demo");
 
 const $ = id => document.getElementById(id);
@@ -109,7 +117,6 @@ const MOCK = {
   revisao: {aprovado: true, observacoes: ["Quiz consistente com o resumo."]}
 };
 
-// Aceita o JSON da API tanto "achatado" quanto aninhado ({resumo:{resumo,topicos_chave}, quiz:{quiz:[...]}}).
 function normalizar(d){
   d = Array.isArray(d) ? d[0] : d;
   d = d?.json ?? d?.body ?? d;
@@ -121,7 +128,6 @@ function normalizar(d){
   return {resumo, topicos, quiz, revisao: d.revisao ?? null};
 }
 
-// Lista de opções pode vir como array de textos ou como objeto {A:"...",B:"..."}.
 function listarOpcoes(op){
   if (Array.isArray(op)) return op.map((t,i)=>({letra:String.fromCharCode(65+i), texto:String(t).replace(/^[A-Da-d][\)\.\-:]\s*/,"")}));
   return Object.entries(op || {}).map(([k,v])=>({letra:k.toUpperCase(), texto:String(v)}));
@@ -136,9 +142,10 @@ function letraCorreta(c, opcoes){
   return alvo ? alvo.letra : "";
 }
 
-function render(d){
+function render(d, ctx){
   const {resumo, topicos, quiz, revisao} = normalizar(d);
   let acertos = 0, respondidas = 0;
+  const erros = [];
   let html = `<section class="bloco"><h2>Resumo</h2><p>${esc(resumo)}</p>`;
   if (topicos.length) html += `<ul class="topicos">${topicos.map(t=>`<li>${esc(t)}</li>`).join("")}</ul>`;
   html += `</section><section class="bloco" id="quizbox"><h2>Quiz</h2>`;
@@ -148,7 +155,7 @@ function render(d){
       ops.map(o=>`<button type="button" class="opcao" data-letra="${esc(o.letra)}">${esc(o.letra)}) ${esc(o.texto)}</button>`).join("") +
       `<div class="explicacao" hidden></div></div>`;
   });
-  html += `<p class="placar" id="placar"></p></section>`;
+  html += `<p class="placar" id="placar"></p><div id="feedback"></div><p class="envio" id="envio" aria-live="polite"></p></section>`;
   if (revisao && (revisao.observacoes?.length)) {
     html += `<div class="revisao">Revisão do quiz: ${revisao.aprovado ? "aprovado" : "com ressalvas"}<ul>${revisao.observacoes.map(o=>`<li>${esc(o)}</li>`).join("")}</ul></div>`;
   }
@@ -165,15 +172,51 @@ function render(d){
           if (b.dataset.letra === certa) b.classList.add("certa");
         });
         const acertou = escolhida === certa;
-        if (!acertou) btn.classList.add("errada");
+        if (!acertou) {
+          btn.classList.add("errada");
+          const opCerta = listarOpcoes(p.opcoes).find(o => o.letra === certa);
+          erros.push(`• ${p.pergunta}\n  Resposta certa: ${certa}) ${opCerta ? opCerta.texto : ""}`);
+        }
         respondidas++; if (acertou) acertos++;
         const ex = box.querySelector(".explicacao");
         ex.hidden = false;
         ex.textContent = (acertou ? "Acertou! " : `Não foi dessa vez. A resposta certa é ${certa}. `) + (p.explicacao || "");
-        if (respondidas === quiz.length) $("placar").textContent = `Você acertou ${acertos} de ${quiz.length}.`;
+        if (respondidas === quiz.length) finalizar({...ctx, resumo, acertos, total: quiz.length, erros});
       });
     });
   });
+}
+
+function finalizar(r){
+  const percentual = Math.round(r.acertos / r.total * 100);
+  const foiBem = percentual >= META_ACERTO;
+  $("placar").textContent = `Você acertou ${r.acertos} de ${r.total} (${percentual}%).`;
+  const fb = $("feedback");
+  fb.className = "feedback " + (foiBem ? "bom" : "estudar");
+  fb.textContent = foiBem
+    ? "Você foi bem! Que tal tentar o próximo nível?"
+    : "Vale estudar mais um pouco: releia o resumo e revise as perguntas que errou.";
+  enviarResultado({
+    chat_id: r.chatId, tema: r.tema, nivel: r.nivel,
+    acertos: r.acertos, total: r.total, percentual,
+    desempenho: foiBem ? "bom" : "estudar_mais",
+    erros_texto: r.erros.length ? r.erros.join("\n") : "Nenhum erro!",
+    resumo: r.resumo
+  });
+}
+
+async function enviarResultado(dados){
+  const aviso = $("envio");
+  if (!dados.chat_id) { aviso.textContent = "Preencha o seu Chat ID do Telegram para receber o resultado lá."; return; }
+  if (DEMO) { aviso.textContent = "Modo de exemplo: o resultado não foi enviado ao Telegram."; return; }
+  aviso.textContent = "Enviando o resultado para o seu Telegram…";
+  try {
+    const resp = await fetch(RESULTADO_URL, {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(dados)});
+    if (!resp.ok) throw new Error();
+    aviso.textContent = "Resultado enviado para o seu Telegram.";
+  } catch {
+    aviso.textContent = "Não consegui enviar ao Telegram. Confira o Chat ID e se você enviou /start para o bot do Tutor.";
+  }
 }
 
 function mostrarErro(msg){ $("status").innerHTML = `<div class="erro" role="alert">${esc(msg)}</div>`; }
@@ -183,6 +226,8 @@ $("form").addEventListener("submit", async e=>{
   const tema = $("tema").value.trim();
   const nivel = document.querySelector("input[name=nivel]:checked").value;
   const qtd = parseInt($("qtd").value, 10);
+  const chatId = $("chat").value.trim();
+  try { localStorage.setItem("tutor_chat_id", chatId); } catch {}
   if (!tema) return mostrarErro("Digite um tema para estudar.");
   if (!DEMO && WEBHOOK_URL.startsWith("COLE_AQUI")) return mostrarErro("A URL do webhook do n8n ainda não foi configurada. Edite WEBHOOK_URL no index.html.");
 
@@ -204,13 +249,14 @@ $("form").addEventListener("submit", async e=>{
       dados = await resp.json();
     }
     $("status").innerHTML = "";
-    render(dados);
+    render(dados, {tema, nivel, chatId});
   } catch (err) {
     if (err.name === "AbortError") mostrarErro("A resposta demorou demais. Verifique se o n8n e a API estão rodando e tente de novo.");
-    else if (err instanceof TypeError) mostrarErro("Não consegui falar com o n8n. Confira se ele está no ar e se a URL do webhook está correta. Se o console (F12) mostrar erro de CORS, peça ao Vinícius para liberar http://localhost:5500 no Webhook.");
+    else if (err instanceof TypeError) mostrarErro("Não consegui falar com o n8n. Confira se ele está no ar e se a URL do webhook está correta. Se o console (F12) mostrar erro de CORS, libere http://localhost:5500 nas opções do Webhook do n8n.");
     else mostrarErro(err.message);
   } finally { $("btn").disabled = false; }
 });
+try { $("chat").value = localStorage.getItem("tutor_chat_id") || ""; } catch {}
 </script>
 </body>
 </html>

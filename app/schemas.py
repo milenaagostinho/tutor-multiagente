@@ -1,4 +1,3 @@
-"""Contrato JSON combinado pela equipe (entrada e saída da rota /estudar)."""
 from typing import List, Literal
 
 from pydantic import BaseModel, Field
@@ -15,7 +14,7 @@ class PedidoEstudo(BaseModel):
 class Pergunta(BaseModel):
     pergunta: str
     opcoes: List[str] = Field(..., min_length=2, max_length=5)
-    correta: str  # letra: "A", "B", "C"...
+    correta: str
     explicacao: str = ""
 
 
