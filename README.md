@@ -4,9 +4,39 @@
 
 ## 1. Apresentação da Ideia
 
+O Tutor de Estudos Multiagente transforma qualquer tema em um material de estudo pronto. O aluno digita o tema, escolhe o seu nível (iniciante, intermediário ou avançado) e recebe duas coisas:
+
+- um **resumo** escrito para aquele nível, com os tópicos-chave do assunto;
+- um **quiz de múltipla escolha** sobre o resumo, com gabarito e explicação de cada resposta.
+
+Em vez de um único prompt fazendo tudo, o trabalho é dividido entre agentes de IA com funções diferentes. Um agente escreve, outro cria as perguntas e um terceiro revisa. Assim, cada etapa pode ser conferida pela seguinte.
+
 ## 2. Problema Escolhido
 
+Estudar um assunto novo costuma esbarrar em três dificuldades:
+
+| Dificuldade | O que acontece |
+|---|---|
+| Excesso de material | Artigos e vídeos longos demais para entender o básico de um tema |
+| Linguagem fora do nível | O conteúdo é simples demais para quem já conhece o assunto, ou técnico demais para quem está começando |
+| Falta de prática | Sem exercícios, o aluno não tem um jeito rápido de saber se realmente entendeu |
+
+Usar um chatbot comum ajuda, mas não resolve tudo. Nada garante que as perguntas geradas tenham uma única resposta certa, ou que estejam de acordo com o texto que o aluno acabou de ler.
+
 ## 3. Solução Proposta
+
+Um sistema com **quatro agentes**, coordenados por uma API em FastAPI e integrados a uma automação no n8n:
+
+| Agente | Tipo | Função | Recebe | Devolve |
+|---|---|---|---|---|
+| **Orquestrador** | Principal | Valida o pedido, chama os especialistas na ordem certa e monta a resposta final | tema + nível | JSON final |
+| **Resumidor** | Especialista | Escreve o resumo com tamanho e vocabulário adequados ao nível | tema + nível | `resumo` + `topicos_chave` |
+| **Criador de Quiz** | Especialista | Cria perguntas de múltipla escolha usando **apenas** o conteúdo do resumo | resumo + nível | `quiz` |
+| **Revisor** | Especialista | Confere se cada pergunta tem uma única resposta correta e se ela está no resumo | resumo + quiz | `aprovado` + `observacoes` |
+
+**Como os agentes se comunicam:** o resultado de um agente é a entrada do próximo. O Criador de Quiz não recebe só o tema, ele recebe o resumo escrito pelo Resumidor. Por isso, as perguntas sempre correspondem ao que o aluno leu. O Revisor recebe o resumo e o quiz juntos. Se ele reprovar, o Orquestrador devolve o quiz ao Criador com as observações, para ser refeito (até 2 vezes). Todos os agentes trocam informações em JSON, sempre no mesmo formato, definido em `app/schemas.py`.
+
+**Como o aluno usa:** pela tela do Tutor (`frontend/index.html`), onde digita o tema, escolhe o nível e responde o quiz na hora, vendo se acertou. O n8n faz a ponte entre a tela e a API e também envia uma cópia do resultado pelo Telegram e registra cada execução no Google Sheets.
 
 ## 4. Tecnologias Utilizadas
 
@@ -38,46 +68,114 @@ Todos os agentes respondem em JSON, sempre no mesmo formato (contrato em `app/sc
 
 ## 6. Como Executar
 
-Requisitos: Python 3.10 a 3.15. Recomendamos Python 3.15, a versão mais recente validada para este projeto.
+O sistema tem três partes, e cada uma roda num terminal separado:
+
+| Terminal | Parte | Endereço |
+|---|---|---|
+| 1 | API (FastAPI + agentes) | http://localhost:8000/docs |
+| 2 | n8n (automação) | http://localhost:5678 |
+| 3 | Tela do Tutor (front-end) | http://localhost:5500 |
+
+### Requisitos
+
+- Python 3.10 ou mais novo, Git e Docker Desktop (para o n8n; sem Docker dá para usar `npx n8n`, que precisa de Node.js)
+- Uma chave do Google Gemini, criada em https://aistudio.google.com/apikey
+
+### Passo 1: baixar o projeto e configurar
 
 ```bash
-git clone <url-do-repositorio>
+git clone https://github.com/milenaagostinho/tutor-multiagente.git
 cd tutor-multiagente
-# macOS/Linux:
-python3.15 -m venv .venv
-# Windows:
-py -3.15 -m venv .venv
-# Windows: .venv\Scripts\activate   |   Mac/Linux: source .venv/bin/activate
-python -m pip install -r requirements.txt
-cp .env.example .env        # no Windows: copy .env.example .env
-python -m uvicorn app.main:app --reload --host 0.0.0.0
+python3 -m venv .venv
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+cp .env.example .env               # Windows: copy .env.example .env
 ```
 
-O `--host 0.0.0.0` é o que deixa o n8n rodando no Docker enxergar a API.
+Abra o `.env` e insira a sua chave do Gemini em `GOOGLE_API_KEY=`. O modelo usado fica em `LLM_MODEL`. O `.env` não vai para o GitHub.
 
-Os testes desta atualização foram executados com Python 3.13 e 3.15; a versão mínima 3.10 não foi revalidada.
-
-- Documentação interativa (Swagger): http://localhost:8000/docs
-- Teste rápido: `GET http://localhost:8000/health`
-- Testes automáticos: `pytest`
-
-A API usa o Google Gemini. Antes de rodar, crie uma chave em https://aistudio.google.com/apikey e coloque em `GOOGLE_API_KEY` no `.env`. O modelo fica em `LLM_MODEL`.
-
-Os testes (`pytest`) chamam o Gemini de verdade, então também precisam da chave e usam a cota da conta. Os testes do fluxo n8n/Docker são offline e rodam sem chave:
+### Passo 2: subir a API (terminal 1)
 
 ```bash
-pytest tests/test_fluxo_n8n.py -v
+source .venv/bin/activate
+uvicorn app.main:app --reload --host 0.0.0.0
 ```
 
-### Rodar com Docker Compose (opcional)
+Confira em http://localhost:8000/docs: abra **POST /estudar › Try it out** e envie `{"tema": "Fotossíntese", "nivel": "iniciante", "qtd_perguntas": 3}`. O `--host 0.0.0.0` deixa o n8n rodando no Docker enxergar a API.
+
+### Passo 3: subir o n8n e importar o fluxo (terminal 2)
 
 ```bash
-cp .env.example .env   # com GOOGLE_API_KEY preenchida
+docker run -it --rm --name n8n -p 5678:5678 -v n8n_data:/home/node/.n8n docker.n8n.io/n8nio/n8n
+```
+
+1. Abra http://localhost:5678 e crie a conta local (só na primeira vez).
+2. Importe `n8n/fluxo-tutor.json` (**⋯ › Import from File**).
+3. Configure as credenciais do Telegram e do Google Sheets, como explicado na seção 7.
+4. **Ative o workflow.** A URL do webhook passa a ser `http://localhost:5678/webhook/estudar`.
+
+### Passo 4: abrir a tela do Tutor (terminal 3)
+
+1. Em `frontend/index.html`, troque a linha `const WEBHOOK_URL = "COLE_AQUI_A_URL_DO_WEBHOOK_DO_N8N";` por:
+
+   ```js
+   const WEBHOOK_URL = "http://localhost:5678/webhook/estudar";
+   ```
+
+2. Sirva a pasta `frontend`:
+
+   ```bash
+   cd frontend
+   python3 -m http.server 5500
+   ```
+
+3. Abra http://localhost:5500 no navegador.
+
+Abra sempre pelo endereço `http://localhost:5500`. Abrir o `index.html` com dois cliques (`file://`) faz o navegador bloquear a chamada ao n8n.
+
+### Como usar a tela
+
+1. Digite um **tema** (por exemplo, "Fotossíntese").
+2. Escolha o **nível**: Iniciante, Intermediário ou Avançado.
+3. Escolha o **número de perguntas** (de 1 a 10).
+4. Clique em **Gerar resumo e quiz** e aguarde de 10 a 30 segundos, enquanto os agentes trabalham.
+5. Leia o resumo e os tópicos-chave. Depois, clique numa opção de cada pergunta: a tela mostra se você acertou e a explicação.
+
+Ao mesmo tempo, o n8n envia uma cópia do resultado para o Telegram e registra a execução no Google Sheets.
+
+Para ver a tela sem o n8n e a API no ar (por exemplo, para tirar prints), abra http://localhost:5500/?demo. Nesse modo, a tela mostra um resultado de exemplo fixo.
+
+### Alternativa: Docker Compose
+
+Sobe a API e o n8n com um comando só, no lugar dos passos 2 e 3:
+
+```bash
 docker compose up --build
 ```
 
 - API: http://localhost:8000/docs · n8n: http://localhost:5678
-- Rodando o n8n pelo Compose, a URL do nó HTTP Request pode ser `http://api:8000/estudar`; a `http://host.docker.internal:8000/estudar` do `n8n/fluxo-tutor.json` também funciona porque o `docker-compose.yml` declara `extra_hosts: host.docker.internal:host-gateway`.
+- Dentro do Compose, a URL do nó HTTP Request pode ser `http://api:8000/estudar`. A `http://host.docker.internal:8000/estudar` do `n8n/fluxo-tutor.json` também funciona, porque o `docker-compose.yml` declara `extra_hosts: host.docker.internal:host-gateway`.
+
+Depois siga o passo 3 a partir do item 1 (importar e ativar o fluxo) e o passo 4 (tela).
+
+### Testes
+
+```bash
+pytest -v                               # todos os testes (precisa da chave do Gemini)
+pytest tests/test_fluxo_n8n.py -v       # só o fluxo n8n e o Docker, sem chave
+```
+
+Os testes de `tests/test_api.py` chamam o Gemini de verdade (cerca de 6 chamadas por rodada) e usam a cota da conta.
+
+### Problemas comuns
+
+| Mensagem na tela | O que fazer |
+|---|---|
+| "A URL do webhook do n8n ainda não foi configurada" | Faça o item 1 do passo 4 |
+| "Não consegui falar com o n8n" | Confira se o n8n está no ar e se o workflow está **ativo**. Se o console (F12) mostrar erro de CORS, confira o Allowed Origins do nó Webhook |
+| "A resposta demorou demais" | Confira se a API está rodando no terminal 1 |
+| "erro 502" | Um agente respondeu fora do formato JSON. Gere de novo |
+| A tela abre, mas nada acontece | Confira se abriu pelo `http://localhost:5500`, e não pelo arquivo com dois cliques |
 
 ## 7. Documentação do fluxo n8n
 
