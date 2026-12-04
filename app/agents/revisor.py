@@ -18,6 +18,8 @@ Decisão:
 - Se reprovar, liste em "observacoes" cada problema, indicando o número da pergunta e como corrigir (ex.: "Pergunta 2: as opções B e C estão corretas; troque a C por uma opção errada.").
 - Se aprovar, "observacoes" pode ser uma lista vazia ou conter sugestões curtas de melhoria.
 - Não reescreva o quiz. Apenas avalie.
+- Não use aspas duplas dentro dos textos (use aspas simples se precisar) e não quebre linhas dentro dos textos, para o JSON continuar válido.
+
 
 Responda SOMENTE com um JSON válido, sem texto antes ou depois e sem blocos de código, exatamente neste formato:
 {"aprovado": true, "observacoes": ["..."]}"""

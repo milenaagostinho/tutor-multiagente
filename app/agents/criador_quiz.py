@@ -17,6 +17,8 @@ Regras:
 - O campo "correta" contém apenas a letra (A, B, C ou D) e DEVE apontar para a opção que realmente responde à pergunta. Confira antes de responder.
 - A "explicacao" tem 1 ou 2 frases e diz por que a resposta está certa, com base no resumo.
 - O nível de dificuldade das perguntas deve acompanhar o nível do resumo.
+- Não use aspas duplas dentro dos textos (use aspas simples se precisar) e não quebre linhas dentro dos textos, para o JSON continuar válido.
+
 
 Responda SOMENTE com um JSON válido, sem texto antes ou depois e sem blocos de código, exatamente neste formato:
 {"quiz": [{"pergunta": "...", "opcoes": ["A) ...", "B) ...", "C) ...", "D) ..."], "correta": "B", "explicacao": "..."}]}"""
